@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Calendly Link Generator</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 640px; margin: 60px auto; padding: 0 20px; }
+  h1 { font-size: 22px; }
+  .row { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid #eee; }
+  button { background: #111; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .link-box { margin-top: 6px; font-size: 13px; word-break: break-all; color: #0a5; display: none; }
+  #gate { display: flex; flex-direction: column; gap: 10px; max-width: 320px; }
+  input { padding: 8px; border: 1px solid #ccc; border-radius: 6px; }
+  #app { display: none; }
+  .error { color: #c00; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div id="gate">
+    <h1>Enter passcode</h1>
+    <input id="passcode" type="password" placeholder="Passcode" />
+    <button id="unlock">Unlock</button>
+    <div class="error" id="gate-error"></div>
+  </div>
+
+  <div id="app">
+    <h1>Generate one-time-use Calendly link</h1>
+    <div id="list"></div>
+  </div>
+
+<script>
+let passcode = '';
+
+document.getElementById('unlock').addEventListener('click', async () => {
+  passcode = document.getElementById('passcode').value;
+  const res = await fetch('/api/event-types', { headers: { authorization: `Bearer ${passcode}` } });
+  if (!res.ok) {
+    document.getElementById('gate-error').textContent = 'Wrong passcode';
+    return;
+  }
+  const types = await res.json();
+  document.getElementById('gate').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  renderList(types);
+});
+
+function renderList(types) {
+  const list = document.getElementById('list');
+  list.innerHTML = '';
+  for (const t of types) {
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `
+      <div>
+        <div>${t.label}</div>
+        <div class="link-box" id="link-${t.key}"></div>
+        <div class="error" id="err-${t.key}"></div>
+      </div>
+      <button data-key="${t.key}">Generate link</button>
+    `;
+    list.appendChild(row);
+  }
+
+  list.querySelectorAll('button').forEach((btn) => {
+    btn.addEventListener('click', () => generate(btn.dataset.key, btn));
+  });
+}
+
+async function generate(key, btn) {
+  btn.disabled = true;
+  btn.textContent = 'Generating...';
+  const errEl = document.getElementById(`err-${key}`);
+  const linkEl = document.getElementById(`link-${key}`);
+  errEl.textContent = '';
+  try {
+    const res = await fetch('/api/generate-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', authorization: `Bearer ${passcode}` },
+      body: JSON.stringify({ key }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed');
+    linkEl.style.display = 'block';
+    linkEl.textContent = data.url;
+    await navigator.clipboard.writeText(data.url);
+    btn.textContent = 'Copied!';
+  } catch (err) {
+    errEl.textContent = err.message;
+    btn.textContent = 'Generate link';
+  } finally {
+    btn.disabled = false;
+    setTimeout(() => { if (btn.textContent === 'Copied!') btn.textContent = 'Generate link'; }, 2000);
+  }
+}
+</script>
+</body>
+</html>
